@@ -79,6 +79,20 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** New ZKTeco API (APP01) needs a Bearer key; send it ONLY to its own host, never to any other URL. */
+const ZKAPI_HOST = "zkapi.kanprinters.co.za";
+
+function buildUpstreamHeaders(url: string): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json, text/plain, */*" };
+  const key = Deno.env.get("ZKAPI_KEY");
+  try {
+    if (key && new URL(url).hostname.toLowerCase() === ZKAPI_HOST) {
+      headers["Authorization"] = `Bearer ${key}`;
+    }
+  } catch { /* invalid URL is rejected earlier */ }
+  return headers;
+}
+
 async function fetchUpstream(url: string, signal: AbortSignal): Promise<Response> {
   let lastError: unknown;
 
@@ -86,7 +100,7 @@ async function fetchUpstream(url: string, signal: AbortSignal): Promise<Response
     try {
       const response = await fetch(url, {
         method: "GET",
-        headers: { Accept: "application/json, text/plain, */*" },
+        headers: buildUpstreamHeaders(url),
         redirect: "manual",
         signal,
       });
