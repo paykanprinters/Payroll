@@ -13,7 +13,12 @@ import {
   MockPayslip,
   TimesheetEntry,
 } from "../mock-data-interfaces";
-import { PayrollSavingsEntry, savingsSavedToDate } from "@/lib/savings-types";
+import {
+  PayrollSavingsEntry,
+  SavingsPayment,
+  savingsSavedToDate,
+  totalSavingsWithdrawalsForEmployee,
+} from "@/lib/savings-types";
 import { loanPayslipFigures } from "@/lib/payroll-calculations/helpers/loan-payslip";
 import { TaxTables } from "@/hooks/use-tax-tables";
 import { UserTaxSettings } from "@/integrations/supabase/user-tax-settings-queries";
@@ -156,7 +161,9 @@ export const generatePayslipsForPeriod = (
     effectiveEnd?: string | null;
   }[] = [],
   overtimeRules?: OvertimePremiumRules,
-  savingsAlreadyPostedForEmployees: Set<string> = new Set()
+  savingsAlreadyPostedForEmployees: Set<string> = new Set(),
+  /** Recorded savings withdrawals to pay out on this week's slip (non-taxable). */
+  savingsWithdrawals: SavingsPayment[] = []
 ): {
   payslips: MockPayslip[];
   updatedLoans: Loan[];
@@ -232,7 +239,17 @@ export const generatePayslipsForPeriod = (
     }
 
     const rawNet = withComponents.grossEarnings - totalDeductions;
-    const netPay = bankersRound(Math.max(0, rawNet), 2);
+    const periodStartIso = format(payPeriodStart, "yyyy-MM-dd");
+    const periodEndIso = format(payPeriodEnd, "yyyy-MM-dd");
+    const savingsWithdrawal = totalSavingsWithdrawalsForEmployee(
+      savingsWithdrawals,
+      emp.id,
+      periodStartIso,
+      periodEndIso,
+      payPeriodString
+    );
+    // Withdrawal is already-saved after-tax money: add to net only, never to taxable gross/PAYE.
+    const netPay = bankersRound(Math.max(0, rawNet) + savingsWithdrawal, 2);
     const finalDeductions = [...deductionsBreakdown];
     if (rawNet < 0) {
       finalDeductions.push({
@@ -277,6 +294,7 @@ export const generatePayslipsForPeriod = (
         periodSavings,
         savingsAlreadyPostedForEmployees.has(emp.id)
       ),
+      savingsWithdrawal: savingsWithdrawal > 0 ? savingsWithdrawal : null,
       loanDeduction: loanFigures.loanDeduction,
       loanBalance: loanFigures.loanBalance,
     });

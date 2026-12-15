@@ -4,6 +4,8 @@ import {
   PayrollSavingsEntry,
   savingsDeductionBase,
   savingsSavedToDate,
+  savingsWithdrawalMatchesPeriod,
+  totalSavingsWithdrawalsForEmployee,
   updateStatusClient,
 } from "@/lib/savings-types";
 
@@ -111,5 +113,50 @@ describe("updateStatusClient", () => {
   it("stays pending for an open-ended plan with no goal", () => {
     const row = entry({ amountPaid: 500 });
     expect(updateStatusClient(row, { endDate: null, today: "2026-12-16" })).toBe("pending");
+  });
+});
+
+describe("savings withdrawal payslip matching", () => {
+  it("matches period end date and full period label", () => {
+    expect(
+      savingsWithdrawalMatchesPeriod("2026-12-15", "2026-12-09", "2026-12-15", "2026-12-09 - 2026-12-15")
+    ).toBe(true);
+    expect(
+      savingsWithdrawalMatchesPeriod(
+        "2026-12-09 - 2026-12-15",
+        "2026-12-09",
+        "2026-12-15",
+        "2026-12-09 - 2026-12-15"
+      )
+    ).toBe(true);
+    expect(
+      savingsWithdrawalMatchesPeriod("2026-12-08", "2026-12-09", "2026-12-15", "2026-12-09 - 2026-12-15")
+    ).toBe(false);
+  });
+
+  it("sums only this employee's withdrawals for the period", () => {
+    const rows = [
+      {
+        employeeId: "emp-1",
+        amount: 6000,
+        payPeriod: "2026-12-15",
+        entryType: "withdrawal" as const,
+      },
+      {
+        employeeId: "emp-1",
+        amount: 150,
+        payPeriod: "2026-12-15",
+        entryType: "payment" as const,
+      },
+      {
+        employeeId: "emp-2",
+        amount: 4750,
+        payPeriod: "2026-12-15",
+        entryType: "withdrawal" as const,
+      },
+    ];
+    expect(
+      totalSavingsWithdrawalsForEmployee(rows, "emp-1", "2026-12-09", "2026-12-15", "2026-12-09 - 2026-12-15")
+    ).toBe(6000);
   });
 });

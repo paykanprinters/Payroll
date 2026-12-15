@@ -201,6 +201,11 @@ export interface MockPayslip {
   ytdTotalDeductions: number;
   /** Savings held after this payslip, including this period's deduction. Not part of total deductions. */
   savingsBalance?: number | null;
+  /**
+   * Non-taxable savings payout paid with this slip (already saved after-tax money).
+   * Included in netPay; not part of grossEarnings or PAYE.
+   */
+  savingsWithdrawal?: number | null;
   /** Loan amount taken off this payslip. Already included in total deductions. */
   loanDeduction?: number | null;
   /** Loan balance still outstanding after this payslip. Not another deduction. */

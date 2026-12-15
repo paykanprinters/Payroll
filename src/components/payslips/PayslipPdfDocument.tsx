@@ -212,6 +212,12 @@ const PayslipPdfDocument: React.FC<Props> = ({
                 <Text style={{ fontWeight: 600 }}>Total Deductions</Text>
                 <Text>{currency(p.totalDeductions)}</Text>
               </View>
+              {p?.savingsWithdrawal != null && p.savingsWithdrawal > 0 && (
+                <View style={styles.summaryRow}>
+                  <Text style={{ fontWeight: 600 }}>Savings Withdrawal (payout, not taxed)</Text>
+                  <Text>{currency(p.savingsWithdrawal)}</Text>
+                </View>
+              )}
               {p?.ytdGrossEarnings != null && p?.ytdTotalDeductions != null && payslipDesignSettings.showYTD && (
                 <>
                   <View style={styles.hr} />

@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { format, isPast, subMonths, isWithinInterval, parseISO } from "https://esm.sh/date-fns@2.30.0";
+import { endOfMonth, format, isPast, subMonths, isWithinInterval, parseISO } from "https://esm.sh/date-fns@2.30.0";
 import { getCorsHeaders } from "../_shared/cors.ts";
 
 // Define fields to check for incompleteness and generate To-Dos
@@ -54,7 +54,7 @@ serve(async (req) => {
     // Fetch all necessary data from Supabase
     const { data: employees, error: employeesError } = await supabaseAdmin
       .from('employees')
-      .select('id, first_name, last_name, personal_id, phone_number, payment_mode, ignored_incomplete_fields');
+      .select('id, first_name, last_name, personal_id, phone_number, payment_mode, ignored_incomplete_fields, start_date, termination_date');
     if (employeesError) throw employeesError;
     console.log(`generate-todos: Fetched ${employees.length} employees.`);
 
@@ -258,8 +258,23 @@ serve(async (req) => {
     const payrollExpectedLastMonth =
       hasApprovedTimesheetsLastMonth || hasAnyPayslipsLastMonth;
 
+    // Only people employed during that month can be missing a payslip.
+    // Terminated staff (or hires who start after the month) must not be counted.
+    const firstDayLastMonth = `${lastMonth}-01`;
+    const lastDayLastMonth = format(endOfMonth(parseISO(firstDayLastMonth)), "yyyy-MM-dd");
+    const employedDuringLastMonth = (emp: {
+      start_date?: string | null;
+      termination_date?: string | null;
+    }) => {
+      const started = (emp.start_date || "").slice(0, 10);
+      const terminated = (emp.termination_date || "").slice(0, 10);
+      if (started && started > lastDayLastMonth) return false;
+      if (terminated && terminated < firstDayLastMonth) return false;
+      return true;
+    };
     const employeesWithoutPayslipLastMonth = employees.filter(
       (emp) =>
+        employedDuringLastMonth(emp) &&
         !payslips.some(
           (p) => p.employee_id === emp.id && p.pay_period.startsWith(lastMonth)
         )

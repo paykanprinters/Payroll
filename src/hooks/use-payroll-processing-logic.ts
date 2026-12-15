@@ -20,7 +20,10 @@ import {
 import { generatePayslipsForPeriod } from "@/lib/payroll-calculations/payslip-generator";
 import { formatPayrollPeriod, payslipsForPayrollPeriod } from "@/lib/payroll-period-guard";
 import { deletePayslipsByIds } from "@/integrations/supabase/payslip-queries";
-import { listEmployeeIdsWithSavingsPaymentForPeriod } from "@/integrations/supabase/payroll-savings-entries";
+import {
+  listEmployeeIdsWithSavingsPaymentForPeriod,
+  listSavingsWithdrawalsForPeriod,
+} from "@/integrations/supabase/payroll-savings-entries";
 import { deleteRunItemsForPayslips } from "@/integrations/supabase/payroll-run-queries";
 import { showError, showSuccess } from "@/utils/toast";
 import { TaxTables } from "./use-tax-tables";
@@ -67,7 +70,9 @@ export const usePayrollProcessingLogic = (
   earningComponents?: EarningComponent[],
   deductionComponents?: DeductionComponent[],
   assignments?: EmployeeComponentAssignment[],
-  overtimeRules?: OvertimePremiumRules
+  overtimeRules?: OvertimePremiumRules,
+  // Called after a successful run (payslips saved, timesheets locked) so to-dos resync.
+  onPayslipsSaved?: () => Promise<void> | void
 ) => {
 
   const runPayrollProcess = useCallback(
@@ -105,15 +110,21 @@ export const usePayrollProcessingLogic = (
         return;
       }
 
+      const periodEndIso = format(periodEnd, "yyyy-MM-dd");
+      const periodLabel = formatPayrollPeriod(periodStart, periodEnd);
       const postedThisPeriod =
         options?.replaceExisting || isMockDataEnabled
           ? new Set<string>()
-          : await listEmployeeIdsWithSavingsPaymentForPeriod(format(periodEnd, "yyyy-MM-dd"));
+          : await listEmployeeIdsWithSavingsPaymentForPeriod(periodEndIso);
       const savingsAlreadyPosted = employeeIdsWithSavingsAlreadyPosted(
         employees.map((employee) => employee.id),
         Boolean(options?.replaceExisting) && !isMockDataEnabled,
         postedThisPeriod
       );
+      const savingsWithdrawals =
+        isMockDataEnabled
+          ? []
+          : await listSavingsWithdrawalsForPeriod(periodEndIso, periodLabel);
       const { payslips: newPayslips, updatedLoans, updatedSavingPlans, savingPaymentsToRecord } = generatePayslipsForPeriod(
         employees,
         loans,
@@ -131,7 +142,8 @@ export const usePayrollProcessingLogic = (
         deductionComponents || [],
         assignments || [],
         overtimeRules,
-        savingsAlreadyPosted
+        savingsAlreadyPosted,
+        savingsWithdrawals
       );
       const newPayslipsWithBranding = newPayslips.map(p => ({
         ...p,
@@ -243,6 +255,8 @@ export const usePayrollProcessingLogic = (
           ? `Replaced payslips for ${periodKey} and locked the timesheets.`
           : `Payroll for ${periodKey} processed successfully.`
       );
+
+      await onPayslipsSaved?.();
     },
     [
       employees,
@@ -270,6 +284,7 @@ export const usePayrollProcessingLogic = (
       deductionComponents,
       assignments,
       overtimeRules,
+      onPayslipsSaved,
     ]
   );
 
@@ -308,6 +323,7 @@ export const usePayrollProcessingLogic = (
               .filter((payslip) => payslip.payPeriod === periodLabel)
               .map((payslip) => payslip.employeeId)
           );
+      // Preview stays sync; withdrawals are applied on the real payroll generate.
       const { payslips: previewPayslips } = generatePayslipsForPeriod(
         [employee],
         loans,
@@ -325,7 +341,8 @@ export const usePayrollProcessingLogic = (
         deductionComponents || [],
         assignments || [],
         overtimeRules,
-        savingsAlreadyPosted
+        savingsAlreadyPosted,
+        []
       );
       const previewPayslipsWithBranding = previewPayslips.map(p => ({
         ...p,

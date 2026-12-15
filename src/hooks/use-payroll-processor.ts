@@ -47,7 +47,9 @@ export const usePayrollProcessorState = () => {
   const isGeneratingToDosRef = useRef(false);
   const refetchToDosFnRef = useRef<(() => void) | null>(null);
 
-  const triggerGenerateToDos = useCallback(async () => {
+  // Quiet mode resyncs silently (used after payroll runs and when opening the
+  // To-Dos page) so the list never shows stale items; manual Generate keeps the toast.
+  const triggerGenerateToDos = useCallback(async (options?: { quiet?: boolean }) => {
     if (!isAuthenticated) return;
     // Only Admins may generate To-Dos (edge function enforces Admin)
     if (user?.role !== "Admin") return;
@@ -55,13 +57,19 @@ export const usePayrollProcessorState = () => {
     try {
       const { error } = await supabase.functions.invoke("generate-todos");
       if (error) {
-        showError(`Failed to generate To-Dos: ${error.message}`);
+        if (!options?.quiet) {
+          showError(`Failed to generate To-Dos: ${error.message}`);
+        }
       } else {
         refetchToDosFnRef.current?.();
-        showSuccess("To-Dos refreshed successfully!");
+        if (!options?.quiet) {
+          showSuccess("To-Dos refreshed successfully!");
+        }
       }
     } catch (error: unknown) {
-      showError(`An unexpected error occurred while generating To-Dos: ${error instanceof Error ? error.message : "Unknown error"}`);
+      if (!options?.quiet) {
+        showError(`An unexpected error occurred while generating To-Dos: ${error instanceof Error ? error.message : "Unknown error"}`);
+      }
     }
   }, [isAuthenticated, user?.role]);
 
@@ -254,7 +262,9 @@ export const usePayrollProcessorState = () => {
     earningComponents,
     deductionComponents,
     assignments,
-    overtimeRules || undefined
+    overtimeRules || undefined,
+    // After a run, resync to-dos so cleared tasks disappear without reopening the app.
+    () => triggerGenerateToDos({ quiet: true })
   );
 
   // Initial To-Do generation when live + authenticated

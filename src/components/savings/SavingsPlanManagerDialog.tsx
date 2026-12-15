@@ -210,15 +210,15 @@ const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, e
     }
   };
 
-  const handleRecordWithdrawal = async () => {
+  const handleRecordWithdrawal = async (amountOverride?: number) => {
     if (!plan || entry == null) return;
-    const amt = Number(withdrawalAmount);
+    const amt = amountOverride ?? Number(withdrawalAmount);
     if (isNaN(amt) || amt <= 0) {
       showError("Enter a withdrawal amount greater than 0.");
       return;
     }
     if (!withdrawalDate) {
-      showError("Choose the date of the withdrawal.");
+      showError("Choose the pay week end date so this appears on that week's payslip.");
       return;
     }
     const updated = await recordWithdrawal(plan.id, amt, withdrawalDate);
@@ -226,8 +226,21 @@ const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, e
       setEntry(updated);
       setWithdrawalAmount("");
       setPayments(await listPaymentsForPlan(plan.id));
-      showSuccess("Withdrawal recorded.");
+      showSuccess(
+        "Withdrawal recorded. Generate that week's payslips next — the payout will show on the slip and add to net pay (not taxed)."
+      );
     }
+  };
+
+  const handleWithdrawFullBalance = async () => {
+    if (!entry) return;
+    const balance = Number(entry.amountPaid) || 0;
+    if (balance <= 0) {
+      showError("There is no saved balance to withdraw.");
+      return;
+    }
+    setWithdrawalAmount(String(balance));
+    await handleRecordWithdrawal(balance);
   };
 
   const handlePause = async () => {
@@ -476,7 +489,7 @@ const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, e
             </div>
 
             <div className="space-y-3">
-              <Label htmlFor="withdrawalAmount">Withdraw</Label>
+              <Label htmlFor="withdrawalAmount">Withdraw (shows on payslip)</Label>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="withdrawalAmount">Amount (R)</Label>
@@ -490,7 +503,7 @@ const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, e
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="withdrawalDate">Date</Label>
+                  <Label htmlFor="withdrawalDate">Pay week end date</Label>
                   <Input
                     id="withdrawalDate"
                     type="date"
@@ -499,9 +512,23 @@ const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, e
                   />
                 </div>
               </div>
-              <Button type="button" variant="secondary" onClick={handleRecordWithdrawal}>Withdraw</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" onClick={() => void handleRecordWithdrawal()}>
+                  Withdraw
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!entry || !(Number(entry.amountPaid) > 0)}
+                  onClick={() => void handleWithdrawFullBalance()}
+                >
+                  Withdraw full balance
+                </Button>
+              </div>
               <p className="text-xs text-muted-foreground">
-                Reduces the saved balance. It cannot be more than the amount already saved.
+                Use the pay week’s end date (e.g. 15 Dec 2026 for the 9–15 Dec week). Record this{" "}
+                <strong>before</strong> generating that week’s payslips. The payout appears on the slip, adds to
+                net pay, and is not taxed. Pause the plan first if you do not want a savings deduction that week.
               </p>
             </div>
             </div>

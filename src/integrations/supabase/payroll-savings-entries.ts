@@ -170,6 +170,36 @@ export async function listPaymentsForPlan(planId: string): Promise<SavingsPaymen
   }));
 }
 
+/** Withdrawals tagged for a pay week (period end date and/or full period label). */
+export async function listSavingsWithdrawalsForPeriod(
+  periodEnd: string,
+  periodLabel?: string
+): Promise<SavingsPayment[]> {
+  const keys = Array.from(new Set([periodEnd, periodLabel].filter(Boolean))) as string[];
+  if (keys.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from("payroll_savings_payments")
+    .select("*")
+    .eq("entry_type", "withdrawal")
+    .in("pay_period", keys);
+
+  if (error) {
+    logger.error("listSavingsWithdrawalsForPeriod error:", toLogError(error));
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    planId: row.plan_id as string,
+    employeeId: row.employee_id as string,
+    amount: Number(row.amount),
+    payPeriod: row.pay_period as string,
+    entryType: "withdrawal" as const,
+    createdAt: row.created_at as string,
+  }));
+}
+
 /** Employees whose savings tab already includes a deduction for this pay-period end date. */
 export async function listEmployeeIdsWithSavingsPaymentForPeriod(payPeriod: string): Promise<Set<string>> {
   const { data, error } = await supabase

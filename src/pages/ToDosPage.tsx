@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -33,6 +33,15 @@ const ToDosPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState<"pending" | "completed">("pending");
   const [isGenerating, setIsGenerating] = useState(false);
+
+  // Resync as soon as the page opens so stale items are retired immediately
+  // instead of lingering until the next manual Generate or login.
+  const didAutoGenerate = useRef(false);
+  useEffect(() => {
+    if (didAutoGenerate.current) return;
+    didAutoGenerate.current = true;
+    void triggerGenerateToDos({ quiet: true });
+  }, [triggerGenerateToDos]);
 
   const modules = useMemo(() => getTodoModules(toDos), [toDos]);
 

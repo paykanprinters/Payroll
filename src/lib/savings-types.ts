@@ -142,3 +142,41 @@ export function savingsTrackingStatus(
 ): SavingsStatus {
   return updateStatusClient({ ...entry }, { endDate, today });
 }
+
+/** Label shown on the payslip for a non-taxable savings payout. */
+export const SAVINGS_WITHDRAWAL_PAYSLIP_LABEL = "Savings Withdrawal (payout, not taxed)";
+
+/**
+ * Withdrawals are stored against a pay-period end date (yyyy-MM-dd) or the full
+ * "start - end" label. Match either so the payout lands on the right slip.
+ */
+export function savingsWithdrawalMatchesPeriod(
+  payPeriod: string,
+  periodStart: string,
+  periodEnd: string,
+  periodLabel: string
+): boolean {
+  const key = (payPeriod || "").trim();
+  if (!key) return false;
+  if (key === periodEnd || key === periodLabel) return true;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(key) && key >= periodStart && key <= periodEnd) return true;
+  return false;
+}
+
+export function totalSavingsWithdrawalsForEmployee(
+  withdrawals: Pick<SavingsPayment, "employeeId" | "amount" | "payPeriod" | "entryType">[] | null | undefined,
+  employeeId: string,
+  periodStart: string,
+  periodEnd: string,
+  periodLabel: string
+): number {
+  const total = (withdrawals ?? [])
+    .filter(
+      (row) =>
+        row.employeeId === employeeId &&
+        row.entryType === "withdrawal" &&
+        savingsWithdrawalMatchesPeriod(row.payPeriod, periodStart, periodEnd, periodLabel)
+    )
+    .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  return Math.round(total * 100) / 100;
+}
