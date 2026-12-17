@@ -20,12 +20,14 @@ import {
 } from "@/integrations/supabase/payroll-run-queries";
 import { fetchPayslipsFromSupabase } from "@/integrations/supabase/payslip-queries";
 import { insertAuditLog } from "@/integrations/supabase/audit-queries";
+import ClosureCombinedPayoutTable from "@/components/settings/ClosureCombinedPayoutTable";
+import type { MockEmployee } from "@/lib/mock-data-interfaces";
 
 const formatDay = (iso: string) => format(parseISO(iso), "EEE d MMM");
 
 const ClosurePayoutPanel: React.FC<{ closure: CompanyClosure; weeks: ClosurePayWeek[] }> = ({ closure, weeks }) => {
   const { user } = useAuth();
-  const { payslips, runPayrollProcess, refetchPayslips, payCycleSettings } = usePayrollProcessor();
+  const { payslips, employees, runPayrollProcess, refetchPayslips, payCycleSettings } = usePayrollProcessor();
   const canProcess = user?.role === "Admin" || user?.role === "Manager";
   const [runs, setRuns] = useState<PayrollRun[]>([]);
   const [processing, setProcessing] = useState<string | null>(null);
@@ -36,6 +38,7 @@ const ClosurePayoutPanel: React.FC<{ closure: CompanyClosure; weeks: ClosurePayW
   }, [loadRuns]);
 
   const advanceWeeks = useMemo(() => weeks.filter((w) => w.paidInAdvance), [weeks]);
+  const cutOffDay = payCycleSettings?.cutOffDay ?? 2;
 
   const weekStatus = (week: ClosurePayWeek) => {
     const existing = payslipsForPayrollPeriod(payslips, calendarDateFromIso(week.start), calendarDateFromIso(week.end));
@@ -112,65 +115,82 @@ const ClosurePayoutPanel: React.FC<{ closure: CompanyClosure; weeks: ClosurePayW
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Closure payout</CardTitle>
-        <CardDescription>
-          Process each week in order on the payout day ({format(parseISO(closure.payoutDate), "EEE d MMM yyyy")}). Each week
-          gets its own payslip, so PAYE and UIF stay weekly, and its own payroll run for approval and payment. The re-opening
-          week is processed as normal after the factory re-opens.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {advanceWeeks.map((week, index) => {
-          const { existing, run, paidByClosure } = weekStatus(week);
-          const previousDone = index === 0 || weekStatus(advanceWeeks[index - 1]).paidByClosure;
-          return (
-            <div
-              key={week.start}
-              className="flex flex-col gap-3 rounded-xl border p-4 md:flex-row md:items-center md:justify-between"
-            >
-              <div>
-                <div className="flex items-center gap-2 font-medium">
-                  {week.kind === "closing" ? "Closing week" : "Shutdown week"}: {formatDay(week.start)} – {formatDay(week.end)}
-                  {paidByClosure ? (
-                    <Badge className="gap-1">
-                      <CheckCircle2 className="h-3 w-3" /> Paid in advance
-                    </Badge>
-                  ) : existing.length > 0 ? (
-                    <Badge variant="secondary">{existing.length} normal payslip(s)</Badge>
-                  ) : null}
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Closure payout</CardTitle>
+          <CardDescription>
+            Process each week in order on the payout day ({format(parseISO(closure.payoutDate), "EEE d MMM yyyy")}). Each
+            week gets its own payslip, so PAYE and UIF stay weekly, and its own payroll run for approval and payment. The
+            re-opening week is processed as normal after the factory re-opens. Use{" "}
+            <strong>Pay today (combined)</strong> below to see last week + advance nets as one bank total per employee.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {advanceWeeks.map((week, index) => {
+            const { existing, run, paidByClosure } = weekStatus(week);
+            const previousDone = index === 0 || weekStatus(advanceWeeks[index - 1]).paidByClosure;
+            return (
+              <div
+                key={week.start}
+                className="flex flex-col gap-3 rounded-xl border p-4 md:flex-row md:items-center md:justify-between"
+              >
+                <div>
+                  <div className="flex items-center gap-2 font-medium">
+                    {week.kind === "closing" ? "Closing week" : "Shutdown week"}: {formatDay(week.start)} –{" "}
+                    {formatDay(week.end)}
+                    {paidByClosure ? (
+                      <Badge className="gap-1">
+                        <CheckCircle2 className="h-3 w-3" /> Paid in advance
+                      </Badge>
+                    ) : existing.length > 0 ? (
+                      <Badge variant="secondary">{existing.length} normal payslip(s)</Badge>
+                    ) : null}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {run ? (
+                      <>
+                        Payroll run: {run.status} ·{" "}
+                        <Link className="underline" to={`/payroll/runs/${run.id}`}>
+                          open run
+                        </Link>
+                      </>
+                    ) : (
+                      "No payroll run yet"
+                    )}
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground">
-                  {run ? (
-                    <>
-                      Payroll run: {run.status} ·{" "}
-                      <Link className="underline" to={`/payroll/runs/${run.id}`}>
-                        open run
-                      </Link>
-                    </>
-                  ) : (
-                    "No payroll run yet"
-                  )}
-                </div>
+                {canProcess && (
+                  <Button
+                    size="sm"
+                    variant={paidByClosure ? "outline" : "default"}
+                    disabled={!!processing || !previousDone || (!!run && run.status !== "Draft")}
+                    onClick={() => processWeek(week)}
+                    title={!previousDone ? "Process the previous week first" : undefined}
+                  >
+                    {processing === week.start ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                    {paidByClosure ? "Regenerate" : "Process week"}
+                  </Button>
+                )}
               </div>
-              {canProcess && (
-                <Button
-                  size="sm"
-                  variant={paidByClosure ? "outline" : "default"}
-                  disabled={!!processing || !previousDone || (!!run && run.status !== "Draft")}
-                  onClick={() => processWeek(week)}
-                  title={!previousDone ? "Process the previous week first" : undefined}
-                >
-                  {processing === week.start ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                  {paidByClosure ? "Regenerate" : "Process week"}
-                </Button>
-              )}
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      <ClosureCombinedPayoutTable
+        closureName={closure.name}
+        payoutDateIso={closure.payoutDate}
+        advanceWeeks={advanceWeeks}
+        cutOffDay={cutOffDay}
+        payslips={payslips}
+        employees={employees as MockEmployee[]}
+      />
+    </div>
   );
 };
 
