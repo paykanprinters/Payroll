@@ -1,5 +1,11 @@
 import { SavingPlan } from "@/lib/mock-data-interfaces";
-import { PayrollSavingsEntry, SavingsStatus, savingsTrackingStatus } from "@/lib/savings-types";
+import {
+  PayrollSavingsEntry,
+  SavingsStatus,
+  isSavingsPlanWithdrawn,
+  savingsPlanDisplayStatus,
+  savingsTrackingStatus,
+} from "@/lib/savings-types";
 import { computeSavingsStatusSummary } from "@/lib/dashboard-metrics";
 
 export interface AdminSavingsPlanRow {
@@ -11,6 +17,7 @@ export interface AdminSavingsSummary {
   activePlanCount: number;
   pausedPlanCount: number;
   completedPlanCount: number;
+  withdrawnPlanCount: number;
   totalSaved: number;
   totalRemaining: number;
   activeScheduledAmount: number;
@@ -37,7 +44,10 @@ export function buildAdminSavingsSummary(
 
   const activeRows = rows.filter((row) => row.plan.status === "active");
   const pausedPlanCount = activeRows.filter((row) => row.entry?.paused).length;
-  const completedPlanCount = rows.filter((row) => row.plan.status === "completed").length;
+  const withdrawnPlanCount = rows.filter((row) => isSavingsPlanWithdrawn(row.plan, row.entry)).length;
+  const completedPlanCount = rows.filter(
+    (row) => row.plan.status === "completed" && !isSavingsPlanWithdrawn(row.plan, row.entry)
+  ).length;
 
   const scopedEntries =
     payrollSavingsEntries
@@ -82,6 +92,7 @@ export function buildAdminSavingsSummary(
     activePlanCount: activeRows.length,
     pausedPlanCount,
     completedPlanCount,
+    withdrawnPlanCount,
     totalSaved,
     totalRemaining,
     activeScheduledAmount,
@@ -94,8 +105,7 @@ export function buildAdminSavingsSummary(
 function buildPlanStatusChartData(rows: AdminSavingsPlanRow[]): { name: string; value: number }[] {
   const counts = new Map<string, number>();
   rows.forEach((row) => {
-    const key =
-      row.plan.status === "active" && row.entry?.paused ? "paused" : row.plan.status;
+    const key = savingsPlanDisplayStatus(row.plan, row.entry, row.plan.endDate);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   });
   return Array.from(counts.entries()).map(([name, value]) => ({ name, value }));

@@ -15,8 +15,8 @@ interface SavingsFiltersBarProps {
   onEmployeeFilterChange: (v: string) => void;
   frequencyFilter: "all" | "monthly" | "weekly";
   onFrequencyFilterChange: (v: "all" | "monthly" | "weekly") => void;
-  statusFilter: "all" | "active" | "completed" | "paused";
-  onStatusFilterChange: (v: "all" | "active" | "completed" | "paused") => void;
+  statusFilter: "all" | "active" | "completed" | "paused" | "withdrawn";
+  onStatusFilterChange: (v: "all" | "active" | "completed" | "paused" | "withdrawn") => void;
   search: string;
   onSearchChange: (v: string) => void;
   onAddNewPlanClick: () => void;
@@ -72,7 +72,7 @@ const SavingsFiltersBar: React.FC<SavingsFiltersBarProps> = ({
         <Select
           value={statusFilter}
           onValueChange={(v) =>
-            onStatusFilterChange(v as "all" | "active" | "completed" | "paused")
+            onStatusFilterChange(v as "all" | "active" | "completed" | "paused" | "withdrawn")
           }
         >
           <SelectTrigger id="status-filter" className="mt-1">
@@ -82,6 +82,7 @@ const SavingsFiltersBar: React.FC<SavingsFiltersBarProps> = ({
             <SelectItem value="all">All statuses</SelectItem>
             <SelectItem value="active">Active</SelectItem>
             <SelectItem value="paused">Paused</SelectItem>
+            <SelectItem value="withdrawn">Withdrawn</SelectItem>
             <SelectItem value="completed">Completed</SelectItem>
           </SelectContent>
         </Select>

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   employeeIdsWithSavingsAlreadyPosted,
+  isSavingsPlanWithdrawn,
   PayrollSavingsEntry,
   savingsDeductionBase,
+  savingsPlanDisplayStatus,
   savingsSavedToDate,
   savingsWithdrawalMatchesPeriod,
   totalSavingsWithdrawalsForEmployee,
@@ -113,6 +115,26 @@ describe("updateStatusClient", () => {
   it("stays pending for an open-ended plan with no goal", () => {
     const row = entry({ amountPaid: 500 });
     expect(updateStatusClient(row, { endDate: null, today: "2026-12-16" })).toBe("pending");
+  });
+});
+
+describe("withdrawn vs pause vs completed", () => {
+  it("treats completed plans with empty balance as withdrawn", () => {
+    expect(isSavingsPlanWithdrawn({ status: "completed" }, entry({ amountPaid: 0 }))).toBe(true);
+    expect(isSavingsPlanWithdrawn({ status: "completed" }, entry({ amountPaid: 100 }))).toBe(false);
+    expect(isSavingsPlanWithdrawn({ status: "active" }, entry({ amountPaid: 0 }))).toBe(false);
+  });
+
+  it("shows paused separately from withdrawn", () => {
+    expect(
+      savingsPlanDisplayStatus({ status: "active" }, entry({ paused: true, status: "paused" }))
+    ).toBe("paused");
+    expect(
+      savingsPlanDisplayStatus({ status: "completed" }, entry({ amountPaid: 0, paused: false }))
+    ).toBe("withdrawn");
+    expect(
+      savingsPlanDisplayStatus({ status: "completed" }, entry({ amountPaid: 500 }))
+    ).toBe("completed");
   });
 });
 

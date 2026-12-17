@@ -18,7 +18,13 @@ import { Badge } from "@/components/ui/badge";
 import { PauseCircle } from "lucide-react";
 import { format } from "date-fns";
 import { AdminSavingsPlanRow } from "@/lib/savings-admin-summary";
-import { savingsTrackingStatus, statusColorMap } from "@/lib/savings-types";
+import {
+  isSavingsPlanWithdrawn,
+  savingsPlanDisplayStatus,
+  savingsTrackingStatus,
+  statusColorMap,
+} from "@/lib/savings-types";
+import { cn } from "@/lib/utils";
 
 interface SavingsPlansTableProps {
   rows: AdminSavingsPlanRow[];
@@ -55,11 +61,17 @@ const SavingsPlansTable: React.FC<SavingsPlansTableProps> = ({
       <TableBody>
         {rows.map((row) => {
           const { plan, entry } = row;
-          const trackingStatus = entry ? savingsTrackingStatus(entry, plan.endDate) : undefined;
-          const isPaused = trackingStatus === "paused";
+          const withdrawn = isSavingsPlanWithdrawn(plan, entry);
+          const displayStatus = savingsPlanDisplayStatus(plan, entry, plan.endDate);
+          const trackingStatus =
+            !withdrawn && entry ? savingsTrackingStatus(entry, plan.endDate) : undefined;
+          const isPaused = displayStatus === "paused";
 
           return (
-            <TableRow key={plan.id}>
+            <TableRow
+              key={plan.id}
+              className={cn(withdrawn && "opacity-50 bg-muted/40 text-muted-foreground")}
+            >
               <TableCell>
                 <p className="font-medium">{getEmployeeName(plan.employeeId)}</p>
                 <p className="text-xs text-muted-foreground">{getEmployeeCustomId(plan.employeeId)}</p>
@@ -100,11 +112,14 @@ const SavingsPlansTable: React.FC<SavingsPlansTableProps> = ({
               </TableCell>
               <TableCell>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant={plan.status === "active" ? "default" : "secondary"} className="capitalize">
-                    {plan.status}
+                  <Badge
+                    variant={displayStatus === "active" ? "default" : "secondary"}
+                    className="capitalize"
+                  >
+                    {displayStatus}
                     {isPaused && <PauseCircle className="ml-1 inline h-3 w-3" aria-label="Paused" />}
                   </Badge>
-                  {trackingStatus && (
+                  {trackingStatus && trackingStatus !== "paused" && (
                     <span
                       className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium capitalize ${statusColorMap[trackingStatus]}`}
                     >

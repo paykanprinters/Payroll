@@ -24,6 +24,7 @@ import SavingsFiltersBar from "@/components/savings/SavingsFiltersBar";
 import SavingsAddPlanDialog from "@/components/savings/SavingsAddPlanDialog";
 import SavingsPlansTable from "@/components/savings/SavingsPlansTable";
 import { buildAdminSavingsSummary, AdminSavingsPlanRow } from "@/lib/savings-admin-summary";
+import { isSavingsPlanWithdrawn } from "@/lib/savings-types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 const Savings: React.FC = () => {
@@ -39,21 +40,31 @@ const Savings: React.FC = () => {
     refetchPayrollSavingsEntries,
   } = usePayrollProcessor();
 
-  const { savingPlans, getEmployeeName, getEmployeeCustomId, addSavingPlan, updateSavingPlan, deleteSavingPlan } =
-    useSavingPlansData({
-      initialSavingPlans,
-      employees,
-      isMockDataEnabled,
-      isAuthenticated,
-      isLoadingAuth,
-    });
+  const {
+    savingPlans,
+    getEmployeeName,
+    getEmployeeCustomId,
+    addSavingPlan,
+    updateSavingPlan,
+    deleteSavingPlan,
+    patchSavingPlanLocal,
+    refetchSavingPlans,
+  } = useSavingPlansData({
+    initialSavingPlans,
+    employees,
+    isMockDataEnabled,
+    isAuthenticated,
+    isLoadingAuth,
+  });
 
   const dataVisualsFontSize = useDataVisualsFontSize();
   const isLoading = isLoadingSavingPlans || isLoadingPayrollSavingsEntries;
 
   const [employeeFilterId, setEmployeeFilterId] = useState<string>("all");
   const [frequencyFilter, setFrequencyFilter] = useState<"all" | "monthly" | "weekly">("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "completed" | "paused">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "completed" | "paused" | "withdrawn">(
+    "all"
+  );
   const [search, setSearch] = useState<string>("");
   const [addOpen, setAddOpen] = useState(false);
   const [managerOpen, setManagerOpen] = useState(false);
@@ -67,8 +78,14 @@ const Savings: React.FC = () => {
 
       if (statusFilter !== "all") {
         const entry = payrollSavingsEntries?.find((row) => row.planId === plan.id);
+        const withdrawn = isSavingsPlanWithdrawn(plan, entry);
         if (statusFilter === "paused") {
           if (!(plan.status === "active" && entry?.paused)) return false;
+        } else if (statusFilter === "withdrawn") {
+          if (!withdrawn) return false;
+        } else if (statusFilter === "completed") {
+          // Goal/schedule finished (or legacy completed) — not a full payout.
+          if (plan.status !== "completed" || withdrawn) return false;
         } else if (plan.status !== statusFilter) {
           return false;
         }
@@ -114,6 +131,7 @@ const Savings: React.FC = () => {
     if (!open) {
       setSelectedPlan(null);
       void refetchPayrollSavingsEntries();
+      if (!isMockDataEnabled) void refetchSavingPlans();
     }
   };
 
@@ -194,9 +212,13 @@ const Savings: React.FC = () => {
                   Active plans
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  {summary.pausedPlanCount > 0
-                    ? `${summary.pausedPlanCount} paused · ${summary.completedPlanCount} completed`
-                    : `${summary.completedPlanCount} completed in view`}
+                  {[
+                    summary.pausedPlanCount > 0 ? `${summary.pausedPlanCount} paused` : null,
+                    summary.withdrawnPlanCount > 0 ? `${summary.withdrawnPlanCount} withdrawn` : null,
+                    summary.completedPlanCount > 0 ? `${summary.completedPlanCount} completed` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "No closed plans in view"}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -340,6 +362,10 @@ const Savings: React.FC = () => {
           if (saved) setSelectedPlan(plan);
           return saved;
         }}
+        onPlanPatched={(plan) => {
+          patchSavingPlanLocal(plan);
+          setSelectedPlan(plan);
+        }}
       />
 
       <Card className="border-dashed bg-muted/30">
@@ -347,10 +373,11 @@ const Savings: React.FC = () => {
           <p className="font-medium text-foreground">How savings deductions work</p>
           <p className="mt-2">
             Plans define the weekly or monthly deduction between the start and end dates. Payroll takes that
-            amount on each run inside those dates. Pending means the plan is still collecting. It turns paid when
-            the end date has passed, or sooner when the saved total reaches a savings goal. Open <strong>Manage</strong> to
-            record money already saved, a withdrawal, or a payment for a pay period. Until Manage is used once,
-            deductions still run but collected amounts may show as &quot;Not tracked&quot;.
+            amount on each run inside those dates. <strong>Pause</strong> skips the deduction for a while; the plan
+            stays active. <strong>Withdraw</strong> pays out saved money on a payslip (not taxed). A full
+            withdrawal marks the plan <strong>Withdrawn</strong> and fades it on the list — that is not the same as
+            pause. Open <strong>Manage</strong> to pause, withdraw, or record opening balances. Until Manage is used
+            once, deductions still run but collected amounts may show as &quot;Not tracked&quot;.
           </p>
         </CardContent>
       </Card>

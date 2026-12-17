@@ -180,3 +180,34 @@ export function totalSavingsWithdrawalsForEmployee(
     .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   return Math.round(total * 100) / 100;
 }
+
+export type SavingsPlanDisplayStatus = "active" | "paused" | "withdrawn" | "completed";
+
+/**
+ * Full payout closes the plan (status completed, balance 0).
+ * That is shown as Withdrawn — distinct from Pause (temporary skip) and Completed (goal/schedule finished with money still held).
+ */
+export function isSavingsPlanWithdrawn(
+  plan: { status: string },
+  entry: Pick<PayrollSavingsEntry, "amountPaid"> | null | undefined
+): boolean {
+  if (plan.status !== "completed") return false;
+  // Need a tracked entry: empty balance after payout. Completed with no entry stays "completed".
+  if (!entry) return false;
+  return (Number(entry.amountPaid) || 0) <= 0;
+}
+
+export function savingsPlanDisplayStatus(
+  plan: { status: string },
+  entry: PayrollSavingsEntry | null | undefined,
+  endDate?: string | null
+): SavingsPlanDisplayStatus {
+  if (isSavingsPlanWithdrawn(plan, entry)) return "withdrawn";
+  if (plan.status === "completed") return "completed";
+  if (entry?.paused) return "paused";
+  if (entry) {
+    const tracking = savingsTrackingStatus(entry, endDate ?? null);
+    if (tracking === "paused") return "paused";
+  }
+  return "active";
+}

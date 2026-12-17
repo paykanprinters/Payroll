@@ -345,16 +345,36 @@ export async function recordWithdrawal(
     return null;
   }
 
-  const next = { ...current, amountPaid: Math.max(0, current.amountPaid - amount) };
+  const next = {
+    ...current,
+    amountPaid: Math.max(0, current.amountPaid - amount),
+    // Full payout closes the plan — clear pause so it does not look temporarily stopped.
+    paused: false,
+  };
   updateStatusClient(next, { endDate: await endDateForPlan(planId) });
-  return upsertEntry({
+  const updated = await upsertEntry({
     id: current.id,
     planId,
     employeeId: current.employeeId,
     amountPaid: next.amountPaid,
     status: next.status,
-    paused: next.paused,
+    paused: false,
   });
+
+  // Empty balance after withdraw → mark the plan withdrawn (completed) so the list can fade it out.
+  if (updated && updated.amountPaid <= 0) {
+    const today = new Date().toISOString().slice(0, 10);
+    const { error: planError } = await supabase
+      .from("saving_plans")
+      .update({ status: "completed", end_date: today })
+      .eq("id", planId);
+    if (planError) {
+      logger.error("recordWithdrawal close plan error:", toLogError(planError));
+      showError("Withdrawal saved, but the plan could not be marked as withdrawn. Update it in Manage.");
+    }
+  }
+
+  return updated;
 }
 
 export async function refreshTrackingStatus(planId: string): Promise<PayrollSavingsEntry | null> {

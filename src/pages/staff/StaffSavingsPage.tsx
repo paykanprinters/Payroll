@@ -213,8 +213,10 @@ function PlanRow({
   const hasOverride =
     row.entry?.overrideAmount != null && row.entry.overrideAmount !== row.entry.originalAmount;
 
+  const withdrawn = row.displayStatus === "withdrawn";
+
   return (
-    <TableRow>
+    <TableRow className={withdrawn ? "opacity-50 bg-muted/40 text-muted-foreground" : undefined}>
       <TableCell>
         <p className="font-medium capitalize">{plan.frequency} plan</p>
         <p className="text-xs text-muted-foreground">
@@ -251,7 +253,9 @@ function PlanStatusBadge({ row }: { row: StaffSavingsPlanRow }) {
   const label = row.isPaused ? "paused" : row.displayStatus;
 
   const variant =
-    row.displayStatus === "completed" || row.displayStatus === "paid"
+    row.displayStatus === "completed" ||
+    row.displayStatus === "paid" ||
+    row.displayStatus === "withdrawn"
       ? "secondary"
       : row.isPaused
         ? "outline"

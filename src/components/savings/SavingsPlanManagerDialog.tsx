@@ -38,11 +38,20 @@ interface Props {
   plan: SavingPlan | null;
   employeeName: string;
   onUpdatePlan: (plan: SavingPlan) => Promise<boolean>;
+  /** Sync React list after recordWithdrawal closes the plan in the DB (no second upsert). */
+  onPlanPatched?: (plan: SavingPlan) => void;
 }
 
 const money = (value: number) => `R ${value.toLocaleString("en-ZA", { minimumFractionDigits: 2 })}`;
 
-const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, employeeName, onUpdatePlan }) => {
+const SavingsPlanManagerDialog: React.FC<Props> = ({
+  open,
+  onOpenChange,
+  plan,
+  employeeName,
+  onUpdatePlan,
+  onPlanPatched,
+}) => {
   const [entry, setEntry] = useState<PayrollSavingsEntry | null>(null);
   const [payments, setPayments] = useState<SavingsPayment[]>([]);
   const [loading, setLoading] = useState(false);
@@ -226,9 +235,24 @@ const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, e
       setEntry(updated);
       setWithdrawalAmount("");
       setPayments(await listPaymentsForPlan(plan.id));
-      showSuccess(
-        "Withdrawal recorded. Generate that week's payslips next — the payout will show on the slip and add to net pay (not taxed)."
-      );
+      const fullyWithdrawn = updated.amountPaid <= 0;
+      if (fullyWithdrawn) {
+        const today = new Date().toISOString().slice(0, 10);
+        const closed: SavingPlan = {
+          ...plan,
+          status: "completed",
+          endDate: plan.endDate || today,
+        };
+        setPlanStatus("completed");
+        onPlanPatched?.(closed);
+        showSuccess(
+          "Full balance withdrawn. Plan marked as withdrawn (faded on the list). Generate that week's payslips next — payout adds to net pay (not taxed)."
+        );
+      } else {
+        showSuccess(
+          "Withdrawal recorded. Generate that week's payslips next — the payout will show on the slip and add to net pay (not taxed)."
+        );
+      }
     }
   };
 
@@ -490,6 +514,10 @@ const SavingsPlanManagerDialog: React.FC<Props> = ({ open, onOpenChange, plan, e
 
             <div className="space-y-3">
               <Label htmlFor="withdrawalAmount">Withdraw (shows on payslip)</Label>
+              <p className="text-xs text-muted-foreground">
+                Pays out saved money on the chosen week&apos;s slip (not taxed). Not the same as Pause — pause only
+                skips the next deductions. Withdrawing the full balance closes the plan as Withdrawn.
+              </p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="withdrawalAmount">Amount (R)</Label>

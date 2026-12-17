@@ -68,6 +68,40 @@ describe("buildAdminSavingsSummary", () => {
     expect(summary.activePlanCount).toBe(2);
     expect(summary.pausedPlanCount).toBe(1);
     expect(summary.completedPlanCount).toBe(1);
+    expect(summary.withdrawnPlanCount).toBe(0);
+  });
+
+  it("counts full payouts as withdrawn, not completed", () => {
+    const withdrawnPlans: SavingPlan[] = [
+      ...plans,
+      {
+        id: "plan-out",
+        employeeId: "emp-4",
+        amount: 50,
+        frequency: "weekly",
+        startDate: "2026-01-01",
+        endDate: "2026-12-15",
+        status: "completed",
+      },
+    ];
+    const withdrawnEntries: PayrollSavingsEntry[] = [
+      ...entries,
+      {
+        id: "entry-out",
+        employeeId: "emp-4",
+        planId: "plan-out",
+        originalAmount: 50,
+        amountPaid: 0,
+        remainingBalance: null,
+        status: "paid",
+        paused: false,
+        lastUpdated: "2026-12-15T00:00:00Z",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    const summary = buildAdminSavingsSummary(withdrawnPlans, withdrawnEntries);
+    expect(summary.withdrawnPlanCount).toBe(1);
+    expect(summary.completedPlanCount).toBe(1);
   });
 
   it("sums only non-paused active plan amounts for scheduled exposure", () => {

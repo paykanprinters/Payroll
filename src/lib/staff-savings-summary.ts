@@ -1,9 +1,15 @@
 import { MockEmployee, MockPayslip, SavingPlan } from "@/lib/mock-data-interfaces";
-import { PayrollSavingsEntry, SavingsStatus, savingsTrackingStatus } from "@/lib/savings-types";
+import {
+  PayrollSavingsEntry,
+  SavingsStatus,
+  isSavingsPlanWithdrawn,
+  savingsTrackingStatus,
+} from "@/lib/savings-types";
 
 export type StaffSavingsDisplayStatus =
   | "active"
   | "completed"
+  | "withdrawn"
   | "paused"
   | "pending"
   | "paid";
@@ -55,6 +61,7 @@ function resolveDisplayStatus(
   plan: SavingPlan,
   entry: PayrollSavingsEntry | null
 ): StaffSavingsDisplayStatus {
+  if (isSavingsPlanWithdrawn(plan, entry)) return "withdrawn";
   if (plan.status === "completed") return "completed";
   if (!entry) return plan.status === "active" ? "active" : "completed";
   const tracking = savingsTrackingStatus(entry, plan.endDate);

@@ -99,4 +99,34 @@ describe("buildStaffSavingsSummary", () => {
     expect(summary.totalSaved).toBe(300);
     expect(summary.recentDeductions).toHaveLength(1);
   });
+
+  it("marks a fully paid-out completed plan as withdrawn", () => {
+    const withdrawnPlans: SavingPlan[] = [
+      {
+        id: "plan-out",
+        employeeId: "emp-1",
+        amount: 100,
+        frequency: "weekly",
+        startDate: "2026-01-01",
+        status: "completed",
+        endDate: "2026-12-15",
+      },
+    ];
+    const withdrawnEntries: PayrollSavingsEntry[] = [
+      {
+        id: "entry-out",
+        employeeId: "emp-1",
+        planId: "plan-out",
+        originalAmount: 100,
+        amountPaid: 0,
+        remainingBalance: null,
+        status: "paid",
+        paused: false,
+        lastUpdated: "2026-12-15T00:00:00Z",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    const summary = buildStaffSavingsSummary(employee, withdrawnPlans, withdrawnEntries, []);
+    expect(summary.plans[0]?.displayStatus).toBe("withdrawn");
+  });
 });

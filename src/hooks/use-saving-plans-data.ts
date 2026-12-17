@@ -198,6 +198,12 @@ export const useSavingPlansData = ({ initialSavingPlans, employees, isMockDataEn
     }
   }, [isMockDataEnabled, getEmployeeName, getEmployeeCustomId]);
 
+  const patchSavingPlanLocal = useCallback((updatedPlan: SavingPlan) => {
+    setSavingPlans((prev) =>
+      prev.map((plan) => (plan.id === updatedPlan.id ? { ...plan, ...updatedPlan } : plan))
+    );
+  }, []);
+
   return {
     savingPlans,
     getEmployeeName,
@@ -205,6 +211,8 @@ export const useSavingPlansData = ({ initialSavingPlans, employees, isMockDataEn
     addSavingPlan,
     updateSavingPlan,
     deleteSavingPlan,
+    patchSavingPlanLocal,
+    refetchSavingPlans: fetchLiveSavingPlans,
     isLoadingSavingPlans,
   };
 };
