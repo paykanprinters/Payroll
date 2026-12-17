@@ -197,11 +197,13 @@ const CompanyClosureSettings: React.FC = () => {
   const handlePublish = async (closure: CompanyClosure) => {
     const rows = buildClosurePreview({ closure, employees, leaveRecords, holidays: publicHolidays || [], workDays });
     const totalDays = rows.reduce((s, r) => s + r.leaveDays, 0);
-    const advanceCount = rows.filter((r) => r.advanceDays > 0).length;
+    const unpaidCount = rows.filter((r) => r.unpaidDays > 0).length;
     const message =
       `Publish "${closure.name}"?\n\n` +
-      `This books ${totalDays} Annual Leave day(s) for ${rows.length} employee(s)` +
-      (advanceCount > 0 ? `, ${advanceCount} of them partly in advance` : "") +
+      `This books leave for ${rows.length} employee(s) (${totalDays} weekday(s))` +
+      (unpaidCount > 0
+        ? `, ${unpaidCount} of them partly unpaid once annual leave runs out`
+        : "") +
       `, creates their leave timesheets, and notifies staff in the app.`;
     if (!window.confirm(message)) return;
 
@@ -218,9 +220,20 @@ const CompanyClosureSettings: React.FC = () => {
           workDays,
           leaveRecords,
         });
-        leave.push(...buildClosureLeaveRecords({ closure, employee, leaveDays, newId: uuidv4, now }));
+        leave.push(
+          ...buildClosureLeaveRecords({ closure, employee, leaveDays, leaveRecords, newId: uuidv4, now })
+        );
         sheets.push(
-          ...buildClosureTimesheets({ closure, employee, leaveDays, timesheets, workHours: workHoursSettings, newId: uuidv4, now })
+          ...buildClosureTimesheets({
+            closure,
+            employee,
+            leaveDays,
+            leaveRecords,
+            timesheets,
+            workHours: workHoursSettings,
+            newId: uuidv4,
+            now,
+          })
         );
       }
       const result = await publishClosure(closure.id, leave, sheets);
@@ -281,10 +294,10 @@ const CompanyClosureSettings: React.FC = () => {
               Company Closure
             </CardTitle>
             <CardDescription className="mt-1 max-w-2xl">
-              The annual shutdown. Weekdays in the closure are booked as Annual Leave (staff without enough
-              leave go into advance, recovered from next year&apos;s accrual). Public holidays are paid as holidays and
-              use no leave. The closing week and full shutdown weeks are paid on the payout date; the re-opening week is
-              paid as normal.
+              The annual shutdown. Weekdays in the closure are booked as Annual Leave up to each employee&apos;s
+              remaining balance in that leave year; any further weekdays are Unpaid Leave. Public holidays are paid as
+              holidays and use no leave. The closing week and full shutdown weeks are paid on the payout date; the
+              re-opening week is paid as normal.
             </CardDescription>
           </div>
           {canEdit && !draft && (
@@ -424,8 +437,8 @@ const CompanyClosureSettings: React.FC = () => {
           <CardHeader>
             <CardTitle>Preview: {previewSource.name}</CardTitle>
             <CardDescription>
-              Leave balances are measured at the end of the closure in each leave cycle. Negative balances are leave in
-              advance.
+              Leave balances are measured at the end of the closure in each leave cycle. Days beyond the remaining
+              balance are unpaid (no leave in advance).
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
@@ -438,7 +451,7 @@ const CompanyClosureSettings: React.FC = () => {
                     <TableHead className="text-right">Public holidays</TableHead>
                     <TableHead className="text-right">Balance before</TableHead>
                     <TableHead className="text-right">Balance after</TableHead>
-                    <TableHead className="text-right">In advance</TableHead>
+                    <TableHead className="text-right">Unpaid</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -457,11 +470,9 @@ const CompanyClosureSettings: React.FC = () => {
                       <TableCell className="text-right">{row.leaveDays}</TableCell>
                       <TableCell className="text-right">{row.holidayDays}</TableCell>
                       <TableCell className="text-right">{row.balanceBefore}</TableCell>
-                      <TableCell className={`text-right font-medium ${row.balanceAfter < 0 ? "text-red-600" : ""}`}>
-                        {formatLeaveBalance(row.balanceAfter)}
-                      </TableCell>
-                      <TableCell className={`text-right ${row.advanceDays > 0 ? "text-red-600" : "text-muted-foreground"}`}>
-                        {row.advanceDays > 0 ? row.advanceDays : "—"}
+                      <TableCell className="text-right font-medium">{formatLeaveBalance(row.balanceAfter)}</TableCell>
+                      <TableCell className={`text-right ${row.unpaidDays > 0 ? "text-red-600" : "text-muted-foreground"}`}>
+                        {row.unpaidDays > 0 ? row.unpaidDays : "—"}
                       </TableCell>
                     </TableRow>
                   ))}

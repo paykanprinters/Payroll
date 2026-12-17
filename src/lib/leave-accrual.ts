@@ -330,7 +330,8 @@ export function computeEmployeeLeaveBalance(
 
   return {
     asOfDate: toIsoDate(asOfDay),
-    // Annual leave may be granted in advance (e.g. a company closure), so its balance can go negative.
+    // Annual leave may still go negative from historical / manual advance bookings; company closure
+    // no longer creates advance — excess closure days are unpaid instead.
     annual: bucket(annualEntitled, annualTaken, annualCycle.cycleStart, annualCycle.cycleEnd, true),
     sick: {
       ...bucket(

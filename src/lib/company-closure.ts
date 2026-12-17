@@ -43,7 +43,7 @@ function daysOnOtherLeave(employeeId: string, leaveRecords: LeaveEntry[], closur
 }
 
 export type ClosureDays = {
-  /** Scheduled work days that become Annual Leave. */
+  /** Scheduled work days that become leave (annual and/or unpaid after allocation). */
   leaveDays: string[];
   /** Public holidays on scheduled work days (paid as holidays, no leave used). */
   holidayDays: string[];
@@ -98,6 +98,8 @@ export type ClosureCycleSegment = {
   cycleStart: string;
   cycleEnd: string;
   leaveDays: number;
+  annualLeaveDays: number;
+  unpaidLeaveDays: number;
   balanceBefore: number;
   balanceAfter: number;
 };
@@ -109,9 +111,10 @@ export type ClosurePreviewRow = {
   alreadyOnLeave: number;
   /** Balance in the leave cycle the closure starts in. */
   balanceBefore: number;
-  /** Balance after the closure, in the last leave cycle it touches. */
+  /** Balance after booking paid annual leave only (never negative). */
   balanceAfter: number;
-  advanceDays: number;
+  /** Closure weekdays (or fractions) booked as unpaid because annual leave ran out. */
+  unpaidDays: number;
   segments: ClosureCycleSegment[];
 };
 
@@ -129,10 +132,69 @@ function groupDaysByLeaveCycle(employee: MockEmployee, days: string[]) {
   return Array.from(groups.values()).sort((a, b) => a.cycleStart.getTime() - b.cycleStart.getTime());
 }
 
+export type ClosurePartialAnnualDay = { date: string; fraction: number };
+
+export type ClosureLeaveAllocation = {
+  annualLeaveDays: string[];
+  partialAnnualDays: ClosurePartialAnnualDay[];
+  unpaidLeaveDays: string[];
+};
+
+/**
+ * Walk closure leave days in order per leave cycle. Book Annual Leave only while balance
+ * remains; any leftover fraction of a day is a partial annual day; the rest are Unpaid Leave.
+ * Does not allow leave in advance within a cycle.
+ */
+export function allocateClosureLeaveDays({
+  employee,
+  leaveDays,
+  leaveRecords,
+  closureId,
+}: {
+  employee: MockEmployee;
+  leaveDays: string[];
+  leaveRecords: LeaveEntry[];
+  closureId?: string;
+}): ClosureLeaveAllocation {
+  const otherLeave = leaveRecords.filter((r) => !closureId || r.closureId !== closureId);
+  const annualLeaveDays: string[] = [];
+  const partialAnnualDays: ClosurePartialAnnualDay[] = [];
+  const unpaidLeaveDays: string[] = [];
+
+  for (const group of groupDaysByLeaveCycle(employee, [...leaveDays].sort())) {
+    const lastDay = group.days[group.days.length - 1];
+    let remaining = computeEmployeeLeaveBalance(employee, otherLeave, parseISO(lastDay)).annual.remaining;
+    // Caps at zero for allocation even if other paths still allow negative balances.
+    remaining = Math.max(0, remaining);
+
+    for (const date of group.days) {
+      if (remaining >= 1) {
+        annualLeaveDays.push(date);
+        remaining = round2(remaining - 1);
+      } else if (remaining > 0) {
+        partialAnnualDays.push({ date, fraction: remaining });
+        remaining = 0;
+      } else {
+        unpaidLeaveDays.push(date);
+      }
+    }
+  }
+
+  return { annualLeaveDays, partialAnnualDays, unpaidLeaveDays };
+}
+
+function annualWorkingDaysInAllocation(allocation: ClosureLeaveAllocation, dates: string[]) {
+  const set = new Set(dates);
+  const full = allocation.annualLeaveDays.filter((d) => set.has(d)).length;
+  const partial = allocation.partialAnnualDays
+    .filter((p) => set.has(p.date))
+    .reduce((sum, p) => sum + p.fraction, 0);
+  return round2(full + partial);
+}
+
 /**
  * Leave balance before and after booking the closure. Each leave cycle the closure touches is
- * measured at its own last closure day, so accrual up to the shutdown counts and a cycle that
- * restarts mid-closure (e.g. on 1 January) is not mixed with the previous one.
+ * measured at its own last closure day. Excess days become unpaid — balances do not go negative.
  */
 export function buildClosurePreview({
   closure,
@@ -150,21 +212,43 @@ export function buildClosurePreview({
   const otherLeave = leaveRecords.filter((r) => r.closureId !== closure.id);
   return closureEmployees(closure, employees).map((employee) => {
     const days = expandClosureDays({ closure, employee, holidays, workDays, leaveRecords });
+    const allocation = allocateClosureLeaveDays({
+      employee,
+      leaveDays: days.leaveDays,
+      leaveRecords,
+      closureId: closure.id,
+    });
+    const unpaidSet = new Set(allocation.unpaidLeaveDays);
+    const partialByDate = new Map(allocation.partialAnnualDays.map((p) => [p.date, p.fraction]));
+
     const segments: ClosureCycleSegment[] = groupDaysByLeaveCycle(employee, days.leaveDays).map((group) => {
       const lastDay = group.days[group.days.length - 1];
-      const before = computeEmployeeLeaveBalance(employee, otherLeave, parseISO(lastDay)).annual.remaining;
+      const before = Math.max(0, computeEmployeeLeaveBalance(employee, otherLeave, parseISO(lastDay)).annual.remaining);
+      const annualTaken = annualWorkingDaysInAllocation(allocation, group.days);
+      const unpaidTaken = round2(
+        group.days.reduce((sum, date) => {
+          if (unpaidSet.has(date)) return sum + 1;
+          const fraction = partialByDate.get(date);
+          return fraction != null ? sum + round2(1 - fraction) : sum;
+        }, 0)
+      );
       return {
         cycleStart: iso(group.cycleStart),
         cycleEnd: iso(group.cycleEnd),
         leaveDays: group.days.length,
+        annualLeaveDays: annualTaken,
+        unpaidLeaveDays: unpaidTaken,
         balanceBefore: before,
-        balanceAfter: round2(before - group.days.length),
+        balanceAfter: round2(Math.max(0, before - annualTaken)),
       };
     });
-    const fallback = computeEmployeeLeaveBalance(employee, otherLeave, parseISO(closure.startDate)).annual.remaining;
+    const fallback = Math.max(
+      0,
+      computeEmployeeLeaveBalance(employee, otherLeave, parseISO(closure.startDate)).annual.remaining
+    );
     const balanceBefore = segments[0]?.balanceBefore ?? fallback;
     const balanceAfter = segments[segments.length - 1]?.balanceAfter ?? fallback;
-    const advanceDays = round2(segments.reduce((sum, s) => sum + (s.balanceAfter < 0 ? -s.balanceAfter : 0), 0));
+    const unpaidDays = round2(segments.reduce((sum, s) => sum + s.unpaidLeaveDays, 0));
     return {
       employee,
       leaveDays: days.leaveDays.length,
@@ -172,50 +256,110 @@ export function buildClosurePreview({
       alreadyOnLeave: days.alreadyOnLeave.length,
       balanceBefore,
       balanceAfter,
-      advanceDays,
+      unpaidDays,
       segments,
     };
   });
 }
 
+function leaveRecordForDates({
+  dates,
+  leaveType,
+  closure,
+  employee,
+  newId,
+  now,
+  workingDaysOverride,
+}: {
+  dates: string[];
+  leaveType: LeaveEntry["leaveType"];
+  closure: Pick<CompanyClosure, "id" | "name">;
+  employee: MockEmployee;
+  newId: () => string;
+  now: string;
+  workingDaysOverride?: number;
+}): LeaveEntry | null {
+  if (dates.length === 0) return null;
+  const sorted = [...dates].sort();
+  const startDate = sorted[0];
+  const endDate = sorted[sorted.length - 1];
+  const totalDays = eachDayOfInterval({ start: parseISO(startDate), end: parseISO(endDate) }).length;
+  return {
+    id: newId(),
+    employeeId: employee.id,
+    leaveType,
+    startDate,
+    endDate,
+    totalDays,
+    workingDays: workingDaysOverride ?? sorted.length,
+    reason: `Company closure: ${closure.name}`,
+    status: "Approved",
+    source: "admin",
+    reviewedAt: now,
+    closureId: closure.id,
+  } satisfies LeaveEntry;
+}
+
 /**
- * One Annual Leave record per employee per leave cycle, so a closure that crosses the
- * start of a leave year (1 January, or the employee's own cycle date) is deducted from the right year.
+ * Annual Leave and Unpaid Leave records per leave cycle. Annual leave is capped at the
+ * remaining balance in that cycle; the rest is unpaid (no leave in advance).
  */
 export function buildClosureLeaveRecords({
   closure,
   employee,
   leaveDays,
+  leaveRecords = [],
   newId,
   now = new Date().toISOString(),
 }: {
   closure: Pick<CompanyClosure, "id" | "name">;
   employee: MockEmployee;
   leaveDays: string[];
+  leaveRecords?: LeaveEntry[];
   newId: () => string;
   now?: string;
 }): LeaveEntry[] {
   if (leaveDays.length === 0) return [];
-  return groupDaysByLeaveCycle(employee, [...leaveDays].sort()).map(({ days }) => {
-    const sorted = [...days].sort();
-    const startDate = sorted[0];
-    const endDate = sorted[sorted.length - 1];
-    const totalDays = eachDayOfInterval({ start: parseISO(startDate), end: parseISO(endDate) }).length;
-    return {
-      id: newId(),
-      employeeId: employee.id,
-      leaveType: "Annual Leave",
-      startDate,
-      endDate,
-      totalDays,
-      workingDays: sorted.length,
-      reason: `Company closure: ${closure.name}`,
-      status: "Approved",
-      source: "admin",
-      reviewedAt: now,
-      closureId: closure.id,
-    } satisfies LeaveEntry;
+  const allocation = allocateClosureLeaveDays({
+    employee,
+    leaveDays,
+    leaveRecords,
+    closureId: closure.id,
   });
+  const records: LeaveEntry[] = [];
+
+  for (const group of groupDaysByLeaveCycle(employee, [...leaveDays].sort())) {
+    const groupSet = new Set(group.days);
+    const annualDates = [
+      ...allocation.annualLeaveDays.filter((d) => groupSet.has(d)),
+      ...allocation.partialAnnualDays.filter((p) => groupSet.has(p.date)).map((p) => p.date),
+    ].sort();
+    const unpaidDates = allocation.unpaidLeaveDays.filter((d) => groupSet.has(d)).sort();
+    const annualWorking = annualWorkingDaysInAllocation(allocation, group.days);
+
+    const annual = leaveRecordForDates({
+      dates: annualDates,
+      leaveType: "Annual Leave",
+      closure,
+      employee,
+      newId,
+      now,
+      workingDaysOverride: annualWorking > 0 ? annualWorking : undefined,
+    });
+    if (annual) records.push(annual);
+
+    const unpaid = leaveRecordForDates({
+      dates: unpaidDates,
+      leaveType: "Unpaid Leave",
+      closure,
+      employee,
+      newId,
+      now,
+    });
+    if (unpaid) records.push(unpaid);
+  }
+
+  return records;
 }
 
 export type ClosureWeekKind = "closing" | "shutdown" | "reopening";
@@ -265,13 +409,14 @@ export type ClosureWorkHours = LeaveDaySchedule & {
 };
 
 /**
- * Approved Annual Leave timesheet rows for the closure leave days, using the normal day's
- * schedule (shorter on Friday). Days that already have a timesheet are left alone.
+ * Approved leave timesheet rows for closure days (Annual Leave, prorated partial annual, or Unpaid).
+ * Days that already have a timesheet are left alone.
  */
 export function buildClosureTimesheets({
   closure,
   employee,
   leaveDays,
+  leaveRecords = [],
   timesheets,
   workHours,
   newId,
@@ -280,12 +425,22 @@ export function buildClosureTimesheets({
   closure: Pick<CompanyClosure, "id" | "name">;
   employee: MockEmployee;
   leaveDays: string[];
+  leaveRecords?: LeaveEntry[];
   timesheets: TimesheetEntry[];
   workHours?: ClosureWorkHours | null;
   newId: () => string;
   now?: string;
 }): TimesheetEntry[] {
+  const allocation = allocateClosureLeaveDays({
+    employee,
+    leaveDays,
+    leaveRecords,
+    closureId: closure.id,
+  });
+  const partialByDate = new Map(allocation.partialAnnualDays.map((p) => [p.date, p.fraction]));
+  const unpaidSet = new Set(allocation.unpaidLeaveDays);
   const existing = new Set(timesheets.filter((t) => t.employeeId === employee.id).map((t) => t.date));
+
   return leaveDays
     .filter((date) => !existing.has(date))
     .map((date) => {
@@ -302,18 +457,25 @@ export function buildClosureTimesheets({
           fridayEndTime: workHours?.fridayEndTime,
         }
       );
+      const fraction = partialByDate.get(date);
+      const leaveType: TimesheetEntry["leaveType"] = unpaidSet.has(date)
+        ? "Unpaid Leave"
+        : "Annual Leave";
+      const hours =
+        fraction != null ? Math.round(totalWorkHours * fraction * 100) / 100 : Math.round(totalWorkHours * 100) / 100;
+
       return {
         id: newId(),
         employeeId: employee.id,
         date,
         timeIn,
         timeOut,
-        totalWorkHours: Math.round(totalWorkHours * 100) / 100,
+        totalWorkHours: hours,
         overtimeHours: 0,
         lateArrival: false,
         earlyDeparture: false,
         absent: false,
-        leaveType: "Annual Leave",
+        leaveType,
         closureId: closure.id,
         status: "Approved",
         approvedBy: "Company closure",

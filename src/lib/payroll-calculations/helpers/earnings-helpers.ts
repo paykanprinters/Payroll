@@ -5,6 +5,7 @@ import type { PublicHoliday } from "@/hooks/use-public-holidays";
 import { calculateWorkingDays } from "@/lib/payroll-calculations";
 import { bankersRound } from "@/lib/utils";
 import { countUnpaidLeaveDays } from "@/lib/leave-summary";
+import { paidTimesheetLeaveType } from "@/lib/leave-timesheet-rows";
 import { sumMoney } from "@/lib/money";
 
 export type OvertimePremiumRules = {
@@ -210,12 +211,13 @@ export const collectLeaveHours = (
 ): { leaveType: NonNullable<TimesheetEntry["leaveType"]>; hours: number; days: number }[] => {
   const byType = new Map<NonNullable<TimesheetEntry["leaveType"]>, { hours: number; days: number }>();
   approvedTs.forEach((ts) => {
-    if (!ts.leaveType) return;
+    if (!paidTimesheetLeaveType(ts.leaveType)) return;
     if (dayIsHolidayForEmployee(ts.date, emp, holidays)) return;
-    const current = byType.get(ts.leaveType) || { hours: 0, days: 0 };
+    const leaveType = ts.leaveType as NonNullable<TimesheetEntry["leaveType"]>;
+    const current = byType.get(leaveType) || { hours: 0, days: 0 };
     current.hours += ts.totalWorkHours || 0;
     current.days += 1;
-    byType.set(ts.leaveType, current);
+    byType.set(leaveType, current);
   });
   return Array.from(byType.entries()).map(([leaveType, totals]) => ({ leaveType, ...totals }));
 };

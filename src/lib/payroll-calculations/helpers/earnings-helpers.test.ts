@@ -79,6 +79,12 @@ describe("leave days in payroll", () => {
     expect(lines).toEqual([{ name: "Sick Leave Pay (1 day, 8.50h)", amount: 850 }]);
   });
 
+  it("does not pay Unpaid Leave hours for hourly staff", () => {
+    const unpaidWeek = [...week.slice(0, 4), day("2026-03-06", 8.5, "Unpaid Leave")];
+    expect(collectLeaveHours(hourly, unpaidWeek)).toEqual([]);
+    expect(buildLeavePayLines(hourly, collectLeaveHours(hourly, unpaidWeek), 100)).toEqual([]);
+  });
+
   it("adds no leave pay line for salaried staff because salary already covers it", () => {
     expect(buildLeavePayLines(salaried, collectLeaveHours(salaried, week), 100)).toEqual([]);
   });

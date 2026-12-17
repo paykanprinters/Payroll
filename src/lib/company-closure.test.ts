@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  allocateClosureLeaveDays,
   buildClosureLeaveRecords,
   buildClosurePreview,
   buildClosureTimesheets,
@@ -62,20 +63,39 @@ describe("expandClosureDays", () => {
   });
 });
 
+describe("allocateClosureLeaveDays", () => {
+  it("splits excess days to unpaid instead of leave in advance", () => {
+    const lateStarter = { ...employee, id: "emp-2", startDate: "2026-09-01" };
+    const leaveDays = expandClosureDays({ closure, employee: lateStarter, holidays }).leaveDays;
+    const allocation = allocateClosureLeaveDays({
+      employee: lateStarter,
+      leaveDays,
+      leaveRecords: [],
+      closureId: closure.id,
+    });
+    expect(allocation.annualLeaveDays.length + allocation.partialAnnualDays.length).toBeGreaterThan(0);
+    expect(allocation.unpaidLeaveDays.length).toBeGreaterThan(0);
+    expect(allocation.unpaidLeaveDays.length + allocation.annualLeaveDays.length + allocation.partialAnnualDays.length).toBe(
+      leaveDays.length
+    );
+  });
+});
+
 describe("buildClosurePreview", () => {
-  it("shows a balance that goes negative as leave in advance", () => {
+  it("keeps balance non-negative and reports unpaid when leave runs out", () => {
     const [row] = buildClosurePreview({ closure, employees: [employee], leaveRecords: [], holidays });
     // Company leave year 1 Jan – 31 Dec 2026 with the full 15 days available.
     expect(row.leaveDays).toBe(12);
     expect(row.segments).toHaveLength(1);
     expect(row.balanceBefore).toBeCloseTo(15, 1);
     expect(row.balanceAfter).toBeCloseTo(3, 1);
-    expect(row.advanceDays).toBe(0);
+    expect(row.unpaidDays).toBe(0);
 
     const lateStarter = { ...employee, id: "emp-2", startDate: "2026-09-01" };
     const [late] = buildClosurePreview({ closure, employees: [lateStarter], leaveRecords: [], holidays });
-    expect(late.balanceAfter).toBeLessThan(0);
-    expect(late.advanceDays).toBeCloseTo(-late.balanceAfter, 2);
+    expect(late.balanceAfter).toBe(0);
+    expect(late.unpaidDays).toBeGreaterThan(0);
+    expect(late.unpaidDays).toBeCloseTo(late.leaveDays - late.balanceBefore, 1);
   });
 
   it("takes December days from this leave year and January days from the next", () => {
@@ -87,7 +107,7 @@ describe("buildClosurePreview", () => {
       ["2026-01-01", 9, 6],
       ["2027-01-01", 5, 10],
     ]);
-    expect(row.advanceDays).toBe(0);
+    expect(row.unpaidDays).toBe(0);
   });
 
   it("skips excluded employees", () => {
@@ -117,11 +137,30 @@ describe("buildClosureLeaveRecords", () => {
     });
 
     const midDecemberCycle = { ...employee, leaveCycleStartDate: "2025-12-21" };
-    const split = buildClosureLeaveRecords({ closure, employee: midDecemberCycle, leaveDays: days, newId: () => `id-${n++}` });
+    const split = buildClosureLeaveRecords({
+      closure,
+      employee: midDecemberCycle,
+      leaveDays: days,
+      newId: () => `id-${n++}`,
+    });
     expect(split.map((r) => [r.startDate, r.endDate, r.workingDays])).toEqual([
       ["2026-12-14", "2026-12-18", 4],
       ["2026-12-21", "2026-12-31", 8],
     ]);
+  });
+
+  it("emits unpaid leave when annual balance runs out", () => {
+    const lateStarter = { ...employee, id: "emp-2", startDate: "2026-09-01" };
+    const days = expandClosureDays({ closure, employee: lateStarter, holidays }).leaveDays;
+    let n = 0;
+    const records = buildClosureLeaveRecords({
+      closure,
+      employee: lateStarter,
+      leaveDays: days,
+      newId: () => `id-${n++}`,
+    });
+    expect(records.some((r) => r.leaveType === "Annual Leave")).toBe(true);
+    expect(records.some((r) => r.leaveType === "Unpaid Leave")).toBe(true);
   });
 });
 
@@ -155,6 +194,22 @@ describe("buildClosureTimesheets", () => {
       ["2026-12-18", "15:45", 7.25],
     ]);
     expect(rows[0]).toMatchObject({ leaveType: "Annual Leave", closureId: "c1", status: "Approved" });
+  });
+
+  it("marks unpaid days and prorates a partial annual day", () => {
+    const lateStarter = { ...employee, id: "emp-2", startDate: "2026-11-01" };
+    const leaveDays = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28"];
+    let n = 0;
+    const rows = buildClosureTimesheets({
+      closure,
+      employee: lateStarter,
+      leaveDays,
+      timesheets: [],
+      workHours: { dailyStartTime: "07:45", dailyEndTime: "17:00", fridayEndTime: "15:45", breakDurationMinutes: 45 },
+      newId: () => `ts-${n++}`,
+    });
+    expect(rows.some((r) => r.leaveType === "Unpaid Leave")).toBe(true);
+    expect(rows.some((r) => r.leaveType === "Annual Leave")).toBe(true);
   });
 });
 
