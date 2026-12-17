@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
+import { Download, Eye, Loader2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +15,10 @@ import {
   closurePayTodayPeriods,
   type CombinedPayoutPeriod,
 } from "@/lib/combined-payout";
+import { usePayrollProcessor } from "@/hooks/use-payroll-processor-context";
+import { useReportDesignSettings } from "@/hooks/use-report-design-settings";
+import { usePdfVector } from "@/hooks/use-pdf-vector";
+import { showError } from "@/utils/toast";
 
 const money = (value: number) =>
   `R ${value.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -41,6 +47,11 @@ const ClosureCombinedPayoutTable: React.FC<Props> = ({
   payslips,
   employees,
 }) => {
+  const { companyDetails } = usePayrollProcessor();
+  const { settings: reportDesignSettings } = useReportDesignSettings();
+  const { downloadPdf, openPdf } = usePdfVector();
+  const [busy, setBusy] = useState<"download" | "open" | null>(null);
+
   const periods = useMemo(
     () => closurePayTodayPeriods(advanceWeeks, cutOffDay),
     [advanceWeeks, cutOffDay]
@@ -57,16 +68,95 @@ const ClosureCombinedPayoutTable: React.FC<Props> = ({
     [payslips, employees, periods, payoutDateIso]
   );
 
+  const pdfFilename = useMemo(() => {
+    const stamp = format(parseISO(payoutDateIso), "yyyy-MM-dd");
+    const slug = closureName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40);
+    return `closure-payout-${slug || "report"}-${stamp}.pdf`;
+  }, [closureName, payoutDateIso]);
+
+  const buildPdfDocument = useCallback(async () => {
+    const { default: ClosureCombinedPayoutPdfDocument } = await import(
+      "@/components/settings/ClosureCombinedPayoutPdfDocument"
+    );
+    return (
+      <ClosureCombinedPayoutPdfDocument
+        closureName={closureName}
+        payoutDateIso={payoutDateIso}
+        summary={summary}
+        companyDetails={companyDetails}
+        reportDesignSettings={reportDesignSettings}
+      />
+    );
+  }, [closureName, payoutDateIso, summary, companyDetails, reportDesignSettings]);
+
+  const handlePdf = useCallback(
+    async (mode: "download" | "open") => {
+      if (summary.rows.length === 0) {
+        showError("Generate the payslips for these weeks before exporting the payout PDF.");
+        return;
+      }
+      setBusy(mode);
+      try {
+        const doc = await buildPdfDocument();
+        if (mode === "download") {
+          await downloadPdf(doc, pdfFilename);
+        } else {
+          await openPdf(doc, "Closure payout report");
+        }
+      } catch {
+        // toast already shown by usePdfVector
+      } finally {
+        setBusy(null);
+      }
+    },
+    [summary.rows.length, buildPdfDocument, downloadPdf, openPdf, pdfFilename]
+  );
+
   if (periods.length === 0) return null;
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Pay today (combined)</CardTitle>
-        <CardDescription>
-          For {closureName} on {format(parseISO(payoutDateIso), "EEE d MMM yyyy")}. Each week stays on its own
-          payslip for PAYE/UIF — this only adds the nets so you can see what to bank per employee today.
-        </CardDescription>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1.5">
+          <CardTitle>Pay today (combined)</CardTitle>
+          <CardDescription>
+            For {closureName} on {format(parseISO(payoutDateIso), "EEE d MMM yyyy")}. Each week stays on its own
+            payslip for PAYE/UIF — this only adds the nets so you can see what to bank per employee today.
+          </CardDescription>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!!busy || summary.rows.length === 0}
+            onClick={() => void handlePdf("open")}
+          >
+            {busy === "open" ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Eye className="mr-2 h-4 w-4" />
+            )}
+            Preview PDF
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!!busy || summary.rows.length === 0}
+            onClick={() => void handlePdf("download")}
+          >
+            {busy === "download" ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Download PDF
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {summary.missingPeriods.length > 0 && (
