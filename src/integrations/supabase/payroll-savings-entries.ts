@@ -170,19 +170,26 @@ export async function listPaymentsForPlan(planId: string): Promise<SavingsPaymen
   }));
 }
 
-/** Withdrawals tagged for a pay week (period end date and/or full period label). */
+/**
+ * Withdrawals tagged for a pay week.
+ * `payroll_savings_payments.pay_period` is a date column (period end). Do not pass the
+ * "start - end" label into the query — Postgres rejects it and the fetch returns nothing.
+ */
 export async function listSavingsWithdrawalsForPeriod(
   periodEnd: string,
   periodLabel?: string
 ): Promise<SavingsPayment[]> {
-  const keys = Array.from(new Set([periodEnd, periodLabel].filter(Boolean))) as string[];
-  if (keys.length === 0) return [];
+  const endDate = periodEnd?.trim();
+  if (!endDate || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    logger.warn("listSavingsWithdrawalsForPeriod: expected yyyy-MM-dd period end", { periodEnd, periodLabel });
+    return [];
+  }
 
   const { data, error } = await supabase
     .from("payroll_savings_payments")
     .select("*")
     .eq("entry_type", "withdrawal")
-    .in("pay_period", keys);
+    .eq("pay_period", endDate);
 
   if (error) {
     logger.error("listSavingsWithdrawalsForPeriod error:", toLogError(error));
@@ -194,7 +201,8 @@ export async function listSavingsWithdrawalsForPeriod(
     planId: row.plan_id as string,
     employeeId: row.employee_id as string,
     amount: Number(row.amount),
-    payPeriod: row.pay_period as string,
+    // Keep ISO end date so payslip matching stays consistent.
+    payPeriod: String(row.pay_period).slice(0, 10),
     entryType: "withdrawal" as const,
     createdAt: row.created_at as string,
   }));
