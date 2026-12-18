@@ -84,11 +84,11 @@ describe("allocateClosureLeaveDays", () => {
 describe("buildClosurePreview", () => {
   it("keeps balance non-negative and reports unpaid when leave runs out", () => {
     const [row] = buildClosurePreview({ closure, employees: [employee], leaveRecords: [], holidays });
-    // Company leave year 1 Jan – 31 Dec 2026 with the full 15 days available.
+    // Company leave year 1 Jan – 31 Dec 2026 with the full 18 days available.
     expect(row.leaveDays).toBe(12);
     expect(row.segments).toHaveLength(1);
-    expect(row.balanceBefore).toBeCloseTo(15, 1);
-    expect(row.balanceAfter).toBeCloseTo(3, 1);
+    expect(row.balanceBefore).toBeCloseTo(18, 1);
+    expect(row.balanceAfter).toBeCloseTo(6, 1);
     expect(row.unpaidDays).toBe(0);
 
     const lateStarter = { ...employee, id: "emp-2", startDate: "2026-09-01" };
@@ -104,8 +104,8 @@ describe("buildClosurePreview", () => {
     const [row] = buildClosurePreview({ closure: shutdown, employees: [longServing], leaveRecords: [], holidays });
     expect(row.leaveDays).toBe(14);
     expect(row.segments.map((s) => [s.cycleStart, s.leaveDays, s.balanceAfter])).toEqual([
-      ["2026-01-01", 9, 6],
-      ["2027-01-01", 5, 10],
+      ["2026-01-01", 9, 9],
+      ["2027-01-01", 5, 13],
     ]);
     expect(row.unpaidDays).toBe(0);
   });

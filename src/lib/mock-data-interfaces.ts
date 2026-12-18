@@ -113,7 +113,7 @@ export interface MockEmployee {
 
   ignoredIncompleteFields?: string[]; // New field to store intentionally blank fields
 
-  /** Leave accrual overrides (optional — defaults follow BCEA-aligned policy). */
+  /** Leave accrual overrides (optional — defaults follow company policy of 18 annual days). */
   leaveCycleStartDate?: string;
   leaveOpeningAnnualBalance?: number;
   leaveOpeningSickBalance?: number;

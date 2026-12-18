@@ -16,10 +16,10 @@ import {
 import type { LeaveEntry, MockEmployee } from "@/lib/mock-data-interfaces";
 import { isLeaveEffectiveForPayroll } from "@/lib/leave-status";
 
-/** BCEA-aligned defaults (configurable per employee via annualLeaveEntitlementDays). */
+/** Company leave defaults (configurable per employee via annualLeaveEntitlementDays). */
 export const BCEA_LEAVE_DEFAULTS = {
-  /** Common SA employer practice — BCEA minimum is 21 consecutive calendar days. */
-  annualWorkingDaysPerCycle: 15,
+  /** Kan Printers policy: 18 working days per cycle (BCEA minimum 15 + 3). */
+  annualWorkingDaysPerCycle: 18,
   sickDaysPer36MonthCycle: 30,
   sickQualifyingMonths: 6,
   sickDaysPer26DaysWorked: 1,

@@ -57,18 +57,18 @@ describe("computeEmployeeLeaveBalance", () => {
     const snapshot = computeEmployeeLeaveBalance(longServing, [], parseISO("2027-01-08"));
     expect(snapshot.annual.cycleStart).toBe("2027-01-01");
     expect(snapshot.annual.cycleEnd).toBe("2027-12-31");
-    expect(snapshot.annual.entitled).toBe(15);
-    expect(snapshot.annual.remaining).toBe(15);
+    expect(snapshot.annual.entitled).toBe(18);
+    expect(snapshot.annual.remaining).toBe(18);
   });
 
   it("pro-rates annual leave in the year someone starts or leaves", () => {
     const starter = { ...baseEmployee, startDate: "2026-07-01" };
     expect(computeEmployeeLeaveBalance(starter, [], parseISO("2026-07-02")).annual.entitled).toBe(
-      round((184 / 365) * 15)
+      round((184 / 365) * 18)
     );
     const leaver = { ...baseEmployee, terminationDate: "2024-03-31" };
     expect(computeEmployeeLeaveBalance(leaver, [], parseISO("2024-03-15")).annual.entitled).toBe(
-      round((91 / 366) * 15)
+      round((91 / 366) * 18)
     );
   });
 
@@ -195,11 +195,11 @@ describe("validateLeaveAgainstBalance", () => {
 
   it("lets the annual balance go negative when leave was granted in advance", () => {
     const records = [
-      leave({ id: "closure", leaveType: "Annual Leave", startDate: "2024-02-01", endDate: "2024-02-23", workingDays: 17 }),
+      leave({ id: "closure", leaveType: "Annual Leave", startDate: "2024-02-01", endDate: "2024-02-28", workingDays: 20 }),
     ];
     const snapshot = computeEmployeeLeaveBalance(baseEmployee, records, parseISO("2024-03-01"));
     expect(snapshot.annual.remaining).toBeLessThan(0);
-    expect(annualLeaveAdvanceDays(snapshot.annual.remaining)).toBe(round(17 - snapshot.annual.entitled));
+    expect(annualLeaveAdvanceDays(snapshot.annual.remaining)).toBe(round(20 - snapshot.annual.entitled));
     expect(formatLeaveBalance(-2.5)).toBe("2.5 days in advance");
   });
 
@@ -230,8 +230,8 @@ function round(value: number): number {
 }
 
 describe("BCEA_LEAVE_DEFAULTS", () => {
-  it("documents statutory baseline values", () => {
-    expect(BCEA_LEAVE_DEFAULTS.annualWorkingDaysPerCycle).toBe(15);
+  it("documents company annual leave policy and statutory sick/family baselines", () => {
+    expect(BCEA_LEAVE_DEFAULTS.annualWorkingDaysPerCycle).toBe(18);
     expect(BCEA_LEAVE_DEFAULTS.sickDaysPer36MonthCycle).toBe(30);
     expect(BCEA_LEAVE_DEFAULTS.familyResponsibilityDaysPerCycle).toBe(3);
   });

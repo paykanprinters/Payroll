@@ -16,11 +16,11 @@ const LeaveAccrualForm: React.FC = () => {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-lg font-semibold">Leave accrual (BCEA)</CardTitle>
+        <CardTitle className="text-lg font-semibold">Leave accrual</CardTitle>
         <CardDescription>
           Optional overrides for leave balances. Leave blank to use the company leave year (1 January –
-          31 December) with {BCEA_LEAVE_DEFAULTS.annualWorkingDaysPerCycle} annual days, available from
-          1 January and pro rata in the year someone starts.
+          31 December) with {BCEA_LEAVE_DEFAULTS.annualWorkingDaysPerCycle} annual days (company policy:
+          BCEA 15 + 3), available from 1 January and pro rata in the year someone starts.
         </CardDescription>
       </CardHeader>
       <CardContent>

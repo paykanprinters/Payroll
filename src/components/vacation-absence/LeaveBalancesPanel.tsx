@@ -51,10 +51,10 @@ const LeaveBalancesPanel: React.FC<LeaveBalancesPanelProps> = ({
   return (
     <Card className="rounded-xl border">
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Leave balances (BCEA accrual)</CardTitle>
+        <CardTitle className="text-base">Leave balances</CardTitle>
         <CardDescription>
-          Entitlements accrue from each employee&apos;s leave cycle. Balances reflect approved leave
-          only; pending requests are not deducted until approved.
+          Company policy is 18 annual days per leave year (BCEA 15 + 3), pro rata in the year someone
+          starts. Balances reflect approved leave only; pending requests are not deducted until approved.
         </CardDescription>
       </CardHeader>
       <CardContent className="overflow-x-auto">
